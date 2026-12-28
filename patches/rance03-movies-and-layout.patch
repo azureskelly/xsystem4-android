@@ -1,0 +1,1648 @@
+From 6e05a59db7b8038eef0b4be34dadec0b694731fa Mon Sep 17 00:00:00 2001
+From: Rance03_port <rance03@localhost>
+Date: Sun, 27 Dec 2026 21:22:50 -0300
+Subject: [PATCH] PartsEngine: Play APEG movies and place centered layout boxes
+
+- Implement CreatePartsMovie, PlayPartsMovie, IsEndPartsMovie and
+  ReleasePartsMovie, with a decoder for the APEG format of Rance 03. The
+  format and the code tables come from https://github.com/TomorrowX6/AliceHub
+  (GPL-2.0-or-later).
+- Shift the children of layout boxes without automatic layout according to
+  the origin mode. This fixes the pages of the Rance 03 config screen.
+---
+ CMakeLists.txt             |   1 +
+ include/apeg_vlc.h         | 401 +++++++++++++++++++
+ include/movie_apeg.h       |  33 ++
+ include/parts.h            |   5 +
+ src/hll/PartsEngine.c      |   4 +
+ src/meson.build            |   1 +
+ src/movie_apeg.c           | 787 +++++++++++++++++++++++++++++++++++++
+ src/parts/layoutbox.c      |  71 ++++
+ src/parts/parts.c          | 124 +++++-
+ src/parts/parts_internal.h |   4 +
+ 10 files changed, 1423 insertions(+), 8 deletions(-)
+ create mode 100644 include/apeg_vlc.h
+ create mode 100644 include/movie_apeg.h
+ create mode 100644 src/movie_apeg.c
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b51f1d7..c86bec7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -61,6 +61,7 @@ target_sources(xsystem4 PRIVATE
+   src/id_pool.c
+   src/input.c
+   src/json.c
++  src/movie_apeg.c
+   src/movie_plmpeg.c
+   src/msgqueue.c
+   src/page.c
+diff --git a/include/apeg_vlc.h b/include/apeg_vlc.h
+new file mode 100644
+index 0000000..f0f99f8
+--- /dev/null
++++ b/include/apeg_vlc.h
+@@ -0,0 +1,401 @@
++/* Code tables of the APEG format, from https://github.com/TomorrowX6/AliceHub
++ * (xsystem4 fork, GNU General Public License version 2 or later). */
++static const plm_vlc_t APEG_VLC_DCT_FIRST[] = {
++	{   0,     -1}, {   2,      0},
++	{   4,      0}, {   6,      0},
++	{   0,    257}, {   8,      0},
++	{  10,      0}, {  12,      0},
++	{   0,      2}, {   0,    513},
++	{  14,      0}, {  16,      0},
++	{  18,      0}, {  20,      0},
++	{   0,      3}, {   0,    769},
++	{   0,   1025}, {  22,      0},
++	{  24,      0}, {  26,      0},
++	{  28,      0}, {  30,      0},
++	{   0,     -2}, {   0,    258},
++	{   0,   1281}, {   0,   1537},
++	{   0,   1793}, {  32,      0},
++	{  34,      0}, {  36,      0},
++	{  38,      0}, {  40,      0},
++	{   0,      4}, {   0,    514},
++	{   0,   2049}, {   0,   2305},
++	{  42,      0}, {  44,      0},
++	{  46,      0}, {  48,      0},
++	{  50,      0}, {  52,      0},
++	{   0,      5}, {   0,      6},
++	{   0,    259}, {   0,    770},
++	{   0,   2561}, {   0,   2817},
++	{   0,   3073}, {   0,   3329},
++	{  54,      0}, {  56,      0},
++	{  58,      0}, {  60,      0},
++	{  62,      0}, {  64,      0},
++	{  66,      0}, {  68,      0},
++	{  70,      0}, {  72,      0},
++	{  74,      0}, {  76,      0},
++	{   0,      7}, {   0,    260},
++	{   0,    515}, {   0,   1026},
++	{   0,   1282}, {   0,   3585},
++	{   0,   3841}, {   0,   4097},
++	{  78,      0}, {  80,      0},
++	{  82,      0}, {  84,      0},
++	{  86,      0}, {  88,      0},
++	{  90,      0}, {  92,      0},
++	{  94,      0}, {  96,      0},
++	{  98,      0}, { 100,      0},
++	{ 102,      0}, { 104,      0},
++	{ 106,      0}, { 108,      0},
++	{ 110,      0}, { 112,      0},
++	{ 114,      0}, { 116,      0},
++	{ 118,      0}, { 120,      0},
++	{ 122,      0}, { 124,      0},
++	{   0,      8}, {   0,      9},
++	{   0,     10}, {   0,     11},
++	{   0,    261}, {   0,    516},
++	{   0,    771}, {   0,   1027},
++	{   0,   1538}, {   0,   1794},
++	{   0,   2050}, {   0,   4353},
++	{   0,   4609}, {   0,   4865},
++	{   0,   5121}, {   0,   5377},
++	{ 126,      0}, { 128,      0},
++	{ 130,      0}, { 132,      0},
++	{ 134,      0}, { 136,      0},
++	{ 138,      0}, { 140,      0},
++	{ 142,      0}, { 144,      0},
++	{ 146,      0}, { 148,      0},
++	{ 150,      0}, { 152,      0},
++	{ 154,      0}, { 156,      0},
++	{   0,     12}, {   0,     13},
++	{   0,     14}, {   0,     15},
++	{   0,    262}, {   0,    263},
++	{   0,    517}, {   0,    772},
++	{   0,   1283}, {   0,   2306},
++	{   0,   2562}, {   0,   5633},
++	{   0,   5889}, {   0,   6145},
++	{   0,   6401}, {   0,   6657},
++	{ 158,      0}, { 160,      0},
++	{ 162,      0}, { 164,      0},
++	{ 166,      0}, { 168,      0},
++	{ 170,      0}, { 172,      0},
++	{ 174,      0}, { 176,      0},
++	{ 178,      0}, { 180,      0},
++	{ 182,      0}, { 184,      0},
++	{ 186,      0}, { 188,      0},
++	{   0,     16}, {   0,     17},
++	{   0,     18}, {   0,     19},
++	{   0,     20}, {   0,     21},
++	{   0,     22}, {   0,     23},
++	{   0,     24}, {   0,     25},
++	{   0,     26}, {   0,     27},
++	{   0,     28}, {   0,     29},
++	{   0,     30}, {   0,     31},
++	{ 190,      0}, { 192,      0},
++	{ 194,      0}, { 196,      0},
++	{ 198,      0}, { 200,      0},
++	{ 202,      0}, { 204,      0},
++	{ 206,      0}, { 208,      0},
++	{ 210,      0}, { 212,      0},
++	{ 214,      0}, { 216,      0},
++	{ 218,      0}, { 220,      0},
++	{   0,     32}, {   0,     33},
++	{   0,     34}, {   0,     35},
++	{   0,     36}, {   0,     37},
++	{   0,     38}, {   0,     39},
++	{   0,     40}, {   0,    264},
++	{   0,    265}, {   0,    266},
++	{   0,    267}, {   0,    268},
++	{   0,    269}, {   0,    270},
++	{   0,    271}, {   0,    272},
++	{   0,    273}, {   0,    274},
++	{   0,   1539}, {   0,   2818},
++	{   0,   3074}, {   0,   3330},
++	{   0,   3586}, {   0,   3842},
++	{   0,   4098}, {   0,   6913},
++	{   0,   7169}, {   0,   7425},
++	{   0,   7681}, {   0,   7937},
++};
++
++static const plm_vlc_t APEG_VLC_DCT_NEXT[] = {
++	{   2,      0}, {   4,      0},
++	{   0,     -3}, {   0,     -1},
++	{   6,      0}, {   8,      0},
++	{   0,    257}, {  10,      0},
++	{  12,      0}, {  14,      0},
++	{   0,      2}, {   0,    513},
++	{  16,      0}, {  18,      0},
++	{  20,      0}, {  22,      0},
++	{   0,      3}, {   0,    769},
++	{   0,   1025}, {  24,      0},
++	{  26,      0}, {  28,      0},
++	{  30,      0}, {  32,      0},
++	{   0,     -2}, {   0,    258},
++	{   0,   1281}, {   0,   1537},
++	{   0,   1793}, {  34,      0},
++	{  36,      0}, {  38,      0},
++	{  40,      0}, {  42,      0},
++	{   0,      4}, {   0,    514},
++	{   0,   2049}, {   0,   2305},
++	{  44,      0}, {  46,      0},
++	{  48,      0}, {  50,      0},
++	{  52,      0}, {  54,      0},
++	{   0,      5}, {   0,      6},
++	{   0,    259}, {   0,    770},
++	{   0,   2561}, {   0,   2817},
++	{   0,   3073}, {   0,   3329},
++	{  56,      0}, {  58,      0},
++	{  60,      0}, {  62,      0},
++	{  64,      0}, {  66,      0},
++	{  68,      0}, {  70,      0},
++	{  72,      0}, {  74,      0},
++	{  76,      0}, {  78,      0},
++	{   0,      7}, {   0,    260},
++	{   0,    515}, {   0,   1026},
++	{   0,   1282}, {   0,   3585},
++	{   0,   3841}, {   0,   4097},
++	{  80,      0}, {  82,      0},
++	{  84,      0}, {  86,      0},
++	{  88,      0}, {  90,      0},
++	{  92,      0}, {  94,      0},
++	{  96,      0}, {  98,      0},
++	{ 100,      0}, { 102,      0},
++	{ 104,      0}, { 106,      0},
++	{ 108,      0}, { 110,      0},
++	{ 112,      0}, { 114,      0},
++	{ 116,      0}, { 118,      0},
++	{ 120,      0}, { 122,      0},
++	{ 124,      0}, { 126,      0},
++	{   0,      8}, {   0,      9},
++	{   0,     10}, {   0,     11},
++	{   0,    261}, {   0,    516},
++	{   0,    771}, {   0,   1027},
++	{   0,   1538}, {   0,   1794},
++	{   0,   2050}, {   0,   4353},
++	{   0,   4609}, {   0,   4865},
++	{   0,   5121}, {   0,   5377},
++	{ 128,      0}, { 130,      0},
++	{ 132,      0}, { 134,      0},
++	{ 136,      0}, { 138,      0},
++	{ 140,      0}, { 142,      0},
++	{ 144,      0}, { 146,      0},
++	{ 148,      0}, { 150,      0},
++	{ 152,      0}, { 154,      0},
++	{ 156,      0}, { 158,      0},
++	{   0,     12}, {   0,     13},
++	{   0,     14}, {   0,     15},
++	{   0,    262}, {   0,    263},
++	{   0,    517}, {   0,    772},
++	{   0,   1283}, {   0,   2306},
++	{   0,   2562}, {   0,   5633},
++	{   0,   5889}, {   0,   6145},
++	{   0,   6401}, {   0,   6657},
++	{ 160,      0}, { 162,      0},
++	{ 164,      0}, { 166,      0},
++	{ 168,      0}, { 170,      0},
++	{ 172,      0}, { 174,      0},
++	{ 176,      0}, { 178,      0},
++	{ 180,      0}, { 182,      0},
++	{ 184,      0}, { 186,      0},
++	{ 188,      0}, { 190,      0},
++	{   0,     16}, {   0,     17},
++	{   0,     18}, {   0,     19},
++	{   0,     20}, {   0,     21},
++	{   0,     22}, {   0,     23},
++	{   0,     24}, {   0,     25},
++	{   0,     26}, {   0,     27},
++	{   0,     28}, {   0,     29},
++	{   0,     30}, {   0,     31},
++	{ 192,      0}, { 194,      0},
++	{ 196,      0}, { 198,      0},
++	{ 200,      0}, { 202,      0},
++	{ 204,      0}, { 206,      0},
++	{ 208,      0}, { 210,      0},
++	{ 212,      0}, { 214,      0},
++	{ 216,      0}, { 218,      0},
++	{ 220,      0}, { 222,      0},
++	{   0,     32}, {   0,     33},
++	{   0,     34}, {   0,     35},
++	{   0,     36}, {   0,     37},
++	{   0,     38}, {   0,     39},
++	{   0,     40}, {   0,    264},
++	{   0,    265}, {   0,    266},
++	{   0,    267}, {   0,    268},
++	{   0,    269}, {   0,    270},
++	{   0,    271}, {   0,    272},
++	{   0,    273}, {   0,    274},
++	{   0,   1539}, {   0,   2818},
++	{   0,   3074}, {   0,   3330},
++	{   0,   3586}, {   0,   3842},
++	{   0,   4098}, {   0,   6913},
++	{   0,   7169}, {   0,   7425},
++	{   0,   7681}, {   0,   7937},
++};
++
++static const plm_vlc_t APEG_VLC_SKIP[] = {
++	{   0,      0}, {   2,      0},
++	{   4,      0}, {   6,      0},
++	{   0,      1}, {   0,      2},
++	{   8,      0}, {  10,      0},
++	{   0,      3}, {   0,      4},
++	{  12,      0}, {  14,      0},
++	{   0,      5}, {   0,      6},
++	{  16,      0}, {  18,      0},
++	{  20,      0}, {  22,      0},
++	{  24,      0}, {  26,      0},
++	{   0,      7}, {   0,      8},
++	{  28,      0}, {  30,      0},
++	{  32,      0}, {  34,      0},
++	{  36,      0}, {  38,      0},
++	{   0,      9}, {   0,     10},
++	{   0,     11}, {   0,     12},
++	{   0,     13}, {   0,     14},
++	{  40,      0}, {  42,      0},
++	{  44,      0}, {  46,      0},
++	{  48,      0}, {   0,     -1},
++	{  50,      0}, {  52,      0},
++	{  54,      0}, {  56,      0},
++	{  58,      0}, {  60,      0},
++	{  62,      0}, {  64,      0},
++	{  66,      0}, {  68,      0},
++	{   0,     15}, {   0,     16},
++	{   0,     17}, {   0,     18},
++	{   0,     19}, {   0,     20},
++	{   0,     21}, {   0,     22},
++	{   0,     23}, {   0,     24},
++	{   0,     25}, {   0,     26},
++	{   0,     27}, {   0,     28},
++	{   0,     29}, {   0,     30},
++	{   0,     31}, {   0,     32},
++	{   0,     33}, {   0,     34},
++};
++
++static const plm_vlc_t APEG_VLC_MB_TYPE_P[] = {
++	{   0,     10}, {   2,      0},
++	{   0,      2}, {   4,      0},
++	{   0,      8}, {   6,      0},
++	{   8,      0}, {  10,      0},
++	{   0,      1}, {   0,     26},
++	{   0,     18}, {  12,      0},
++	{   0,     17}, {   0,     24},
++};
++
++static const plm_vlc_t APEG_VLC_MB_TYPE_B[] = {
++	{   2,      0}, {   4,      0},
++	{   0,     14}, {   0,     12},
++	{   6,      0}, {   8,      0},
++	{   0,      6}, {   0,      4},
++	{  10,      0}, {  12,      0},
++	{   0,     10}, {   0,      8},
++	{  14,      0}, {  16,      0},
++	{   0,      1}, {   0,     30},
++	{  18,      0}, {  20,      0},
++	{   0,     28}, {   0,     22},
++	{  22,      0}, {  24,      0},
++	{   0,     20}, {   0,     26},
++	{   0,     24}, {   0,     17},
++};
++
++static const plm_vlc_t APEG_VLC_CBP[] = {
++	{   2,      0}, {   4,      0},
++	{   6,      0}, {   8,      0},
++	{  10,      0}, {  12,      0},
++	{   0,     60}, {  14,      0},
++	{  16,      0}, {  18,      0},
++	{  20,      0}, {  22,      0},
++	{  24,      0}, {  26,      0},
++	{   0,      4}, {   0,      8},
++	{   0,     16}, {   0,     32},
++	{  28,      0}, {  30,      0},
++	{  32,      0}, {  34,      0},
++	{  36,      0}, {  38,      0},
++	{  40,      0}, {  42,      0},
++	{  44,      0}, {  46,      0},
++	{   0,      1}, {   0,      2},
++	{   0,     12}, {   0,     20},
++	{   0,     28}, {   0,     40},
++	{   0,     44}, {   0,     48},
++	{   0,     52}, {   0,     56},
++	{   0,     61}, {   0,     62},
++	{  48,      0}, {  50,      0},
++	{  52,      0}, {  54,      0},
++	{  56,      0}, {  58,      0},
++	{  60,      0}, {  62,      0},
++	{   0,      3}, {   0,     24},
++	{   0,     36}, {   0,     63},
++	{  64,      0}, {  66,      0},
++	{  68,      0}, {  70,      0},
++	{  72,      0}, {  74,      0},
++	{  76,      0}, {  78,      0},
++	{  80,      0}, {  82,      0},
++	{  84,      0}, {  86,      0},
++	{   0,      5}, {   0,      6},
++	{   0,      9}, {   0,     10},
++	{   0,     17}, {   0,     18},
++	{   0,     33}, {   0,     34},
++	{  88,      0}, {  90,      0},
++	{  92,      0}, {  94,      0},
++	{  96,      0}, {  98,      0},
++	{ 100,      0}, { 102,      0},
++	{ 104,      0}, { 106,      0},
++	{ 108,      0}, { 110,      0},
++	{ 112,      0}, { 114,      0},
++	{ 116,      0}, { 118,      0},
++	{   0,      7}, {   0,     11},
++	{   0,     13}, {   0,     14},
++	{   0,     15}, {   0,     19},
++	{   0,     21}, {   0,     22},
++	{   0,     23}, {   0,     25},
++	{   0,     26}, {   0,     29},
++	{   0,     30}, {   0,     35},
++	{   0,     37}, {   0,     38},
++	{   0,     41}, {   0,     42},
++	{   0,     43}, {   0,     45},
++	{   0,     46}, {   0,     49},
++	{   0,     50}, {   0,     51},
++	{   0,     53}, {   0,     54},
++	{   0,     57}, {   0,     58},
++	{ 120,      0}, { 122,      0},
++	{ 124,      0}, {   0,     -1},
++	{   0,     27}, {   0,     31},
++	{   0,     39}, {   0,     47},
++	{   0,     55}, {   0,     59},
++};
++
++static const plm_vlc_t APEG_VLC_MOTION[] = {
++	{   0,      0}, {   2,      0},
++	{   0,      1}, {   4,      0},
++	{   0,      2}, {   6,      0},
++	{   0,      3}, {   8,      0},
++	{  10,      0}, {  12,      0},
++	{   0,      4}, {  14,      0},
++	{  16,      0}, {  18,      0},
++	{   0,      5}, {   0,      6},
++	{   0,      7}, {  20,      0},
++	{  22,      0}, {  24,      0},
++	{   0,      8}, {   0,      9},
++	{   0,     10}, {  26,      0},
++	{  28,      0}, {  30,      0},
++	{   0,     11}, {   0,     12},
++	{   0,     13}, {   0,     14},
++	{   0,     15}, {   0,     16},
++};
++
++static const plm_vlc_t APEG_VLC_DC_LUMA[] = {
++	{   2,      0}, {   4,      0},
++	{   0,      1}, {   0,      2},
++	{   6,      0}, {   8,      0},
++	{   0,      0}, {   0,      3},
++	{   0,      4}, {  10,      0},
++	{   0,      5}, {  12,      0},
++	{   0,      6}, {  14,      0},
++	{   0,      7}, {   0,      8},
++};
++
++static const plm_vlc_t APEG_VLC_DC_CHROMA[] = {
++	{   2,      0}, {   4,      0},
++	{   0,      0}, {   0,      1},
++	{   0,      2}, {   6,      0},
++	{   0,      3}, {   8,      0},
++	{   0,      4}, {  10,      0},
++	{   0,      5}, {  12,      0},
++	{   0,      6}, {  14,      0},
++	{   0,      7}, {   0,      8},
++};
+diff --git a/include/movie_apeg.h b/include/movie_apeg.h
+new file mode 100644
+index 0000000..4a70037
+--- /dev/null
++++ b/include/movie_apeg.h
+@@ -0,0 +1,33 @@
++/* Copyright (C) 2026 xsystem4 contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, see <http://gnu.org/licenses/>.
++ */
++
++#ifndef SYSTEM4_MOVIE_APEG_H
++#define SYSTEM4_MOVIE_APEG_H
++
++#include <stdbool.h>
++
++struct apeg_movie;
++struct sact_sprite;
++
++struct apeg_movie *apeg_load(const char *filename, int sound_group);
++void apeg_free(struct apeg_movie *m);
++void apeg_get_size(struct apeg_movie *m, int *w, int *h);
++void apeg_play(struct apeg_movie *m);
++// Draws the current frame to the sprite. Returns false if it was not changed.
++bool apeg_update(struct apeg_movie *m, struct sact_sprite *sprite);
++bool apeg_is_end(struct apeg_movie *m);
++
++#endif /* SYSTEM4_MOVIE_APEG_H */
+diff --git a/include/parts.h b/include/parts.h
+index ea36a7f..421f679 100644
+--- a/include/parts.h
++++ b/include/parts.h
+@@ -146,6 +146,11 @@ int PE_get_nr_controllers(void);
+ void PE_parts_set_want_save(int parts_no, bool want_save);
+ bool PE_save_thumbnail(struct string *filename, int reduction_factor);
+ bool PE_init_parts_movie(int parts_no, int width, int height, int bg_r, int bg_g, int bg_b, int state);
++bool PE_CreatePartsMovie(int parts_no, struct string *filename, int sound_id, int sound_group,
++		int bg_y, int bg_cb, int bg_cr, int state);
++bool PE_ReleasePartsMovie(int parts_no, int state);
++bool PE_PlayPartsMovie(int parts_no, int state);
++bool PE_IsEndPartsMovie(int parts_no, int state);
+ int PE_get_movie_sprite(int parts_no, int state);
+ float PE_parts_get_absolute_x(int parts_no);
+ float PE_parts_get_absolute_y(int parts_no);
+diff --git a/src/hll/PartsEngine.c b/src/hll/PartsEngine.c
+index 525cfa8..be3e884 100644
+--- a/src/hll/PartsEngine.c
++++ b/src/hll/PartsEngine.c
+@@ -1101,6 +1101,10 @@ HLL_LIBRARY(PartsEngine,
+ 	    HLL_EXPORT(SetFlatFPSRate, PE_SetFlatUpdateSpeedRate),
+ 	    HLL_EXPORT(Parts_AddAlphaBlendTextToPartsConstructionProcess, PE_AddAlphaBlendTextToPartsConstructionProcess),
+ 	    HLL_EXPORT(AddPartsConstructionProcess, PartsEngine_AddPartsConstructionProcess),
++	    HLL_EXPORT(CreatePartsMovie, PE_CreatePartsMovie),
++	    HLL_EXPORT(ReleasePartsMovie, PE_ReleasePartsMovie),
++	    HLL_EXPORT(PlayPartsMovie, PE_PlayPartsMovie),
++	    HLL_EXPORT(IsEndPartsMovie, PE_IsEndPartsMovie),
+ 	    // Evenicle (EN)
+ 	    HLL_EXPORT(Parts_SetTextCharSpaceFloat, PE_SetTextCharSpaceFloat),
+ 	    HLL_EXPORT(Parts_SetTextXOffset, PE_SetTextXOffset),
+diff --git a/src/meson.build b/src/meson.build
+index 51d697d..8d79ce7 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -23,6 +23,7 @@ xsystem4 = [version_h,
+             'id_pool.c',
+             'input.c',
+             'json.c',
++            'movie_apeg.c',
+             'msgqueue.c',
+             'page.c',
+             'resume.c',
+diff --git a/src/movie_apeg.c b/src/movie_apeg.c
+new file mode 100644
+index 0000000..0f02dc9
+--- /dev/null
++++ b/src/movie_apeg.c
+@@ -0,0 +1,787 @@
++/* Copyright (C) 2026 xsystem4 contributors
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, see <http://gnu.org/licenses/>.
++ */
++
++/*
++ * Player for APEG movies (Rance 03).
++ *
++ * The file format and the code tables (apeg_vlc.h) are taken from the GPL
++ * licensed xsystem4 fork at https://github.com/TomorrowX6/AliceHub. The IDCT
++ * and the prediction are based on PL_MPEG by Dominic Szablewski (MIT license,
++ * see pl_mpeg.h).
++ *
++ * An APEG file consists of a header and a sequence of chunks. The SOND chunk
++ * is an Ogg Vorbis file with the whole soundtrack. IPIC, PPIC and BPIC chunks
++ * are pictures, which are coded like in MPEG-1 but with different code tables
++ * and a simplified structure.
++ */
++
++#include <errno.h>
++#include <stdio.h>
++#include <string.h>
++#include <SDL.h>
++
++#include "system4.h"
++#include "system4/archive.h"
++#include "system4/file.h"
++#include "system4/little_endian.h"
++
++#include "gfx/gfx.h"
++#include "mixer.h"
++#include "movie_apeg.h"
++#include "sprite.h"
++#include "xsystem4.h"
++
++typedef struct {
++	int16_t index;
++	int16_t value;
++} vlc_t;
++
++#define plm_vlc_t vlc_t
++#include "apeg_vlc.h"
++
++enum picture_type { PICTURE_I, PICTURE_P, PICTURE_B };
++
++enum {
++	MB_INTRA    = 0x01,
++	MB_PATTERN  = 0x02,
++	MB_BACKWARD = 0x04,
++	MB_FORWARD  = 0x08,
++	MB_QUANT    = 0x10,
++};
++
++struct frame {
++	uint8_t *planes[3];  // Y, Cb, Cr
++	uint8_t *data;
++	uint32_t time;
++};
++
++struct motion {
++	bool full_px;
++	bool is_set;
++	int r_size;
++	int h, v;
++};
++
++struct apeg_movie {
++	FILE *fp;
++	int width, height;
++	int end_time;
++	uint8_t intra_matrix[64];
++	uint8_t inter_matrix[64];
++
++	// bit reader
++	uint8_t *buf;
++	size_t buf_cap;
++	size_t bit_pos, nr_bits;
++
++	// decoder state
++	int mb_width, mb_height;
++	int mb_x, mb_y;
++	int stride[3];
++	int quantizer_scale;
++	int dc_predictor[3];
++	struct motion forward, backward;
++	int block[64];
++
++	// cur is the picture being decoded; ref[0] and ref[1] are the reference
++	// pictures, in display order.
++	struct frame *cur, *ref[2];
++	struct frame frames[3];
++	int nr_refs;
++	bool eof;
++	struct frame *pending;  // decoded, but not displayed yet
++
++	GLuint textures[3];
++	struct channel *sound;
++	bool playing;
++	uint32_t start_ticks;
++};
++
++static const uint8_t zigzag[64] = {
++	 0,  1,  8, 16,  9,  2,  3, 10, 17, 24, 32, 25, 18, 11,  4,  5,
++	12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13,  6,  7, 14, 21, 28,
++	35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
++	58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63
++};
++
++static const uint8_t premultiplier[64] = {
++	32, 44, 42, 38, 32, 25, 17,  9,
++	44, 62, 58, 52, 44, 35, 24, 12,
++	42, 58, 55, 49, 42, 33, 23, 12,
++	38, 52, 49, 44, 38, 30, 20, 10,
++	32, 44, 42, 38, 32, 25, 17,  9,
++	25, 35, 33, 30, 25, 20, 14,  7,
++	17, 24, 23, 20, 17, 14,  9,  5,
++	 9, 12, 12, 10,  9,  7,  5,  2
++};
++
++static void idct(int *block)
++{
++	int
++		b1, b3, b4, b6, b7, tmp1, tmp2, m0,
++		x0, x1, x2, x3, x4, y3, y4, y5, y6, y7;
++
++	// Transform columns
++	for (int i = 0; i < 8; ++i) {
++		b1 = block[4 * 8 + i];
++		b3 = block[2 * 8 + i] + block[6 * 8 + i];
++		b4 = block[5 * 8 + i] - block[3 * 8 + i];
++		tmp1 = block[1 * 8 + i] + block[7 * 8 + i];
++		tmp2 = block[3 * 8 + i] + block[5 * 8 + i];
++		b6 = block[1 * 8 + i] - block[7 * 8 + i];
++		b7 = tmp1 + tmp2;
++		m0 = block[0 * 8 + i];
++		x4 = ((b6 * 473 - b4 * 196 + 128) >> 8) - b7;
++		x0 = x4 - (((tmp1 - tmp2) * 362 + 128) >> 8);
++		x1 = m0 - b1;
++		x2 = (((block[2 * 8 + i] - block[6 * 8 + i]) * 362 + 128) >> 8) - b3;
++		x3 = m0 + b1;
++		y3 = x1 + x2;
++		y4 = x3 + b3;
++		y5 = x1 - x2;
++		y6 = x3 - b3;
++		y7 = -x0 - ((b4 * 473 + b6 * 196 + 128) >> 8);
++		block[0 * 8 + i] = b7 + y4;
++		block[1 * 8 + i] = x4 + y3;
++		block[2 * 8 + i] = y5 - x0;
++		block[3 * 8 + i] = y6 - y7;
++		block[4 * 8 + i] = y6 + y7;
++		block[5 * 8 + i] = x0 + y5;
++		block[6 * 8 + i] = y3 - x4;
++		block[7 * 8 + i] = y4 - b7;
++	}
++
++	// Transform rows
++	for (int i = 0; i < 64; i += 8) {
++		b1 = block[4 + i];
++		b3 = block[2 + i] + block[6 + i];
++		b4 = block[5 + i] - block[3 + i];
++		tmp1 = block[1 + i] + block[7 + i];
++		tmp2 = block[3 + i] + block[5 + i];
++		b6 = block[1 + i] - block[7 + i];
++		b7 = tmp1 + tmp2;
++		m0 = block[0 + i];
++		x4 = ((b6 * 473 - b4 * 196 + 128) >> 8) - b7;
++		x0 = x4 - (((tmp1 - tmp2) * 362 + 128) >> 8);
++		x1 = m0 - b1;
++		x2 = (((block[2 + i] - block[6 + i]) * 362 + 128) >> 8) - b3;
++		x3 = m0 + b1;
++		y3 = x1 + x2;
++		y4 = x3 + b3;
++		y5 = x1 - x2;
++		y6 = x3 - b3;
++		y7 = -x0 - ((b4 * 473 + b6 * 196 + 128) >> 8);
++		block[0 + i] = (b7 + y4 + 128) >> 8;
++		block[1 + i] = (x4 + y3 + 128) >> 8;
++		block[2 + i] = (y5 - x0 + 128) >> 8;
++		block[3 + i] = (y6 - y7 + 128) >> 8;
++		block[4 + i] = (y6 + y7 + 128) >> 8;
++		block[5 + i] = (x0 + y5 + 128) >> 8;
++		block[6 + i] = (y3 - x4 + 128) >> 8;
++		block[7 + i] = (y4 - b7 + 128) >> 8;
++	}
++}
++
++static inline uint8_t clamp8(int v)
++{
++	return v < 0 ? 0 : v > 255 ? 255 : v;
++}
++
++static inline int read_bit(struct apeg_movie *m)
++{
++	if (m->bit_pos >= m->nr_bits) {
++		m->bit_pos++;
++		return 0;
++	}
++	int bit = m->buf[m->bit_pos >> 3] >> (7 - (m->bit_pos & 7)) & 1;
++	m->bit_pos++;
++	return bit;
++}
++
++static int read_bits(struct apeg_movie *m, int count)
++{
++	int v = 0;
++	while (count--)
++		v = v << 1 | read_bit(m);
++	return v;
++}
++
++static int read_vlc(struct apeg_movie *m, const vlc_t *table)
++{
++	vlc_t state = {0};
++	do {
++		state = table[state.index + read_bit(m)];
++	} while (state.index > 0);
++	return state.value;
++}
++
++static bool overrun(struct apeg_movie *m)
++{
++	return m->bit_pos > m->nr_bits;
++}
++
++static void reset_dc(struct apeg_movie *m)
++{
++	m->dc_predictor[0] = m->dc_predictor[1] = m->dc_predictor[2] = 128;
++}
++
++static void reset_motion(struct motion *mo)
++{
++	mo->h = mo->v = 0;
++	mo->is_set = false;
++}
++
++static void decode_block(struct apeg_movie *m, int b, bool intra)
++{
++	int *block = m->block;
++	const uint8_t *matrix = intra ? m->intra_matrix : m->inter_matrix;
++	const int plane = b < 4 ? 0 : b - 3;
++	int n = 0;
++	memset(block, 0, sizeof(m->block));
++
++	if (intra) {
++		int size = read_vlc(m, b < 4 ? APEG_VLC_DC_LUMA : APEG_VLC_DC_CHROMA);
++		if (size < 0)
++			return;
++		if (size > 0) {
++			int val = read_bits(m, size);
++			if (!(val & 1 << (size - 1)))
++				val -= (1 << size) - 1;
++			m->dc_predictor[plane] += val;
++		}
++		block[0] = m->dc_predictor[plane] * 256;
++		n = 1;
++	}
++
++	while (!overrun(m)) {
++		int code = read_vlc(m, n == 0 ? APEG_VLC_DCT_FIRST : APEG_VLC_DCT_NEXT);
++		int run, level;
++		if (code == -3)  // end of block
++			break;
++		if (code == -4)  // invalid
++			return;
++		if (code == -2) {  // escape
++			run = read_bits(m, 6);
++			level = read_bits(m, 8);
++			if (level == 0)
++				level = read_bits(m, 8);
++			else if (level == 128)
++				level = read_bits(m, 8) - 256;
++			else if (level > 128)
++				level -= 256;
++		} else {
++			run = code == -1 ? 0 : code >> 8;
++			level = code == -1 ? 1 : code & 0xff;
++			if (read_bit(m))
++				level = -level;
++		}
++		n += run;
++		if (n >= 64)
++			break;
++
++		int i = zigzag[n++];
++		level *= 2;
++		if (!intra)
++			level += level < 0 ? -1 : 1;
++		level = (level * m->quantizer_scale * matrix[i]) >> 4;
++		if (!(level & 1))
++			level -= level > 0 ? 1 : -1;
++		level = max(-2048, min(2047, level));
++		block[i] = level * premultiplier[i];
++	}
++
++	idct(block);
++
++	const int stride = m->stride[plane];
++	uint8_t *dst = m->cur->planes[plane];
++	if (b < 4)
++		dst += (m->mb_y * 16 + (b >> 1) * 8) * stride + m->mb_x * 16 + (b & 1) * 8;
++	else
++		dst += m->mb_y * 8 * stride + m->mb_x * 8;
++	for (int y = 0; y < 8; y++, dst += stride) {
++		for (int x = 0; x < 8; x++)
++			dst[x] = clamp8((intra ? 0 : dst[x]) + block[y * 8 + x]);
++	}
++}
++
++static void predict_plane(struct apeg_movie *m, struct frame *ref, int plane, int h, int v, bool average)
++{
++	const int size = plane ? 8 : 16;
++	const int stride = m->stride[plane];
++	const int height = m->mb_height * size;
++	const int x = m->mb_x * size, y = m->mb_y * size;
++	const int sx = x + (h >> 1), sy = y + (v >> 1);
++	const int dx = h & 1, dy = v & 1;
++	if (sx < 0 || sy < 0 || sx + size + dx > stride || sy + size + dy > height)
++		return;  // corrupt video
++
++	const uint8_t *s = ref->planes[plane] + sy * stride + sx;
++	uint8_t *d = m->cur->planes[plane] + y * stride + x;
++	const int down = dy * stride;
++	for (int j = 0; j < size; j++, s += stride, d += stride) {
++		for (int i = 0; i < size; i++) {
++			int p;
++			if (dx && dy)
++				p = (s[i] + s[i + 1] + s[i + down] + s[i + down + 1] + 2) >> 2;
++			else if (dx || dy)
++				p = (s[i] + s[i + dx + down] + 1) >> 1;
++			else
++				p = s[i];
++			d[i] = average ? (d[i] + p + 1) >> 1 : p;
++		}
++	}
++}
++
++static void predict(struct apeg_movie *m, struct frame *ref, struct motion *mo, bool average)
++{
++	int h = mo->full_px ? mo->h * 2 : mo->h;
++	int v = mo->full_px ? mo->v * 2 : mo->v;
++	predict_plane(m, ref, 0, h, v, average);
++	predict_plane(m, ref, 1, h / 2, v / 2, average);
++	predict_plane(m, ref, 2, h / 2, v / 2, average);
++}
++
++static void predict_macroblock(struct apeg_movie *m, enum picture_type type)
++{
++	if (type == PICTURE_P) {
++		predict(m, m->ref[1], &m->forward, false);
++	} else if (m->forward.is_set) {
++		predict(m, m->ref[0], &m->forward, false);
++		if (m->backward.is_set)
++			predict(m, m->ref[1], &m->backward, true);
++	} else {
++		predict(m, m->ref[1], &m->backward, false);
++	}
++}
++
++static int read_motion(struct apeg_movie *m, int r_size, int motion)
++{
++	int code = read_vlc(m, APEG_VLC_MOTION);
++	if (code <= 0)
++		return motion;
++	bool negative = read_bit(m);
++	int d = ((code - 1) << r_size) + read_bits(m, r_size) + 1;
++	motion += negative ? -d : d;
++	const int limit = 16 << r_size;
++	if (motion >= limit)
++		motion -= limit * 2;
++	else if (motion < -limit)
++		motion += limit * 2;
++	return motion;
++}
++
++static void read_motion_header(struct apeg_movie *m, struct motion *mo)
++{
++	mo->full_px = read_bit(m);
++	mo->r_size = read_bits(m, 3);
++}
++
++static void set_macroblock(struct apeg_movie *m, int mb)
++{
++	m->mb_x = mb % m->mb_width;
++	m->mb_y = mb / m->mb_width;
++}
++
++static void decode_picture(struct apeg_movie *m, enum picture_type type)
++{
++	const int nr_mb = m->mb_width * m->mb_height;
++	m->quantizer_scale = 1;
++	reset_dc(m);
++	reset_motion(&m->forward);
++	reset_motion(&m->backward);
++
++	if (type == PICTURE_I) {
++		for (int mb = 0; mb < nr_mb && !overrun(m); mb++) {
++			set_macroblock(m, mb);
++			if (read_bit(m))
++				m->quantizer_scale = read_bits(m, 5);
++			for (int b = 0; b < 6; b++)
++				decode_block(m, b, true);
++		}
++		return;
++	}
++
++	read_motion_header(m, &m->forward);
++	if (type == PICTURE_B)
++		read_motion_header(m, &m->backward);
++	else
++		read_bits(m, 4);
++
++	for (int mb = 0; mb < nr_mb && !overrun(m); mb++) {
++		set_macroblock(m, mb);
++		int flags = read_vlc(m, type == PICTURE_P ? APEG_VLC_MB_TYPE_P : APEG_VLC_MB_TYPE_B);
++		if (flags < 0)
++			return;
++		const bool intra = flags & MB_INTRA;
++		if (intra) {
++			reset_motion(&m->forward);
++			reset_motion(&m->backward);
++		} else {
++			reset_dc(m);
++			m->forward.is_set = flags & MB_FORWARD;
++			m->backward.is_set = flags & MB_BACKWARD;
++			if (m->forward.is_set) {
++				m->forward.h = read_motion(m, m->forward.r_size, m->forward.h);
++				m->forward.v = read_motion(m, m->forward.r_size, m->forward.v);
++			} else if (type == PICTURE_P) {
++				reset_motion(&m->forward);
++			}
++			if (m->backward.is_set) {
++				m->backward.h = read_motion(m, m->backward.r_size, m->backward.h);
++				m->backward.v = read_motion(m, m->backward.r_size, m->backward.v);
++			}
++			predict_macroblock(m, type);
++		}
++
++		int pattern = intra ? 0x3f : 0;
++		if (!intra && flags & MB_PATTERN) {
++			pattern = read_vlc(m, APEG_VLC_CBP);
++			if (pattern < 0)
++				return;
++		}
++		if (flags & MB_QUANT)
++			m->quantizer_scale = read_bits(m, 5);
++
++		// Number of macroblocks to skip after this one.
++		int skip = 0, n;
++		while ((n = read_vlc(m, APEG_VLC_SKIP)) == -1 && !overrun(m))
++			skip += 35;
++		if (n < 0)
++			return;
++		skip += n;
++
++		for (int b = 0; b < 6; b++) {
++			if (pattern & 0x20 >> b)
++				decode_block(m, b, intra);
++		}
++
++		if (skip) {
++			reset_dc(m);
++			if (type == PICTURE_P)
++				reset_motion(&m->forward);
++		}
++		while (skip-- && mb + 1 < nr_mb) {
++			set_macroblock(m, ++mb);
++			predict_macroblock(m, type);
++		}
++	}
++}
++
++/*
++ * Decode the next frame in display order. B pictures older than `skip_until`
++ * are dropped, since no other picture depends on them.
++ */
++static struct frame *decode_frame(struct apeg_movie *m, int skip_until)
++{
++	uint8_t hdr[12];
++	while (!m->eof && fread(hdr, 8, 1, m->fp) == 1) {
++		uint32_t size = LittleEndian_getDW(hdr, 4);
++		enum picture_type type;
++		if (!memcmp(hdr, "IPIC", 4))
++			type = PICTURE_I;
++		else if (!memcmp(hdr, "PPIC", 4))
++			type = PICTURE_P;
++		else if (!memcmp(hdr, "BPIC", 4))
++			type = PICTURE_B;
++		else {
++			if (fseek(m->fp, size, SEEK_CUR))
++				break;
++			continue;
++		}
++		if (size < 4 || size > 64 * 1024 * 1024 || fread(hdr + 8, 4, 1, m->fp) != 1)
++			break;
++		size -= 4;
++		uint32_t time = LittleEndian_getDW(hdr, 8);
++		if ((type == PICTURE_P && m->nr_refs < 1)
++				|| (type == PICTURE_B && (m->nr_refs < 2 || (int)time < skip_until))) {
++			if (fseek(m->fp, size, SEEK_CUR))
++				break;
++			continue;
++		}
++		if (size > m->buf_cap) {
++			m->buf_cap = size * 2;
++			m->buf = xrealloc(m->buf, m->buf_cap);
++		}
++		if (size && fread(m->buf, size, 1, m->fp) != 1)
++			break;
++		m->bit_pos = 0;
++		m->nr_bits = (size_t)size * 8;
++		m->cur->time = time;
++		decode_picture(m, type);
++		if (type == PICTURE_B)
++			return m->cur;
++
++		// The previous reference picture is now due for display.
++		struct frame *f = m->ref[0];
++		m->ref[0] = m->ref[1];
++		m->ref[1] = m->cur;
++		m->cur = f;
++		if (++m->nr_refs > 1) {
++			m->nr_refs = 2;
++			return m->ref[0];
++		}
++	}
++	if (m->eof)
++		return NULL;
++	m->eof = true;
++	return m->nr_refs ? m->ref[1] : NULL;
++}
++
++static Shader apeg_shader;
++
++static void prepare_shader(struct gfx_render_job *job, void *data)
++{
++	struct apeg_movie *m = data;
++	for (int i = 0; i < 3; i++) {
++		glActiveTexture(GL_TEXTURE0 + i);
++		glBindTexture(GL_TEXTURE_2D, m->textures[i]);
++	}
++}
++
++static void render_frame(struct apeg_movie *m, struct frame *f, struct sact_sprite *sprite)
++{
++	if (!apeg_shader.program) {
++		gfx_load_shader(&apeg_shader, "shaders/render.v.glsl", "shaders/movie.f.glsl");
++		glUseProgram(apeg_shader.program);
++		glUniform1i(glGetUniformLocation(apeg_shader.program, "texture_y"), 0);
++		glUniform1i(glGetUniformLocation(apeg_shader.program, "texture_cb"), 1);
++		glUniform1i(glGetUniformLocation(apeg_shader.program, "texture_cr"), 2);
++		apeg_shader.prepare = prepare_shader;
++	}
++	if (!m->textures[0]) {
++		glGenTextures(3, m->textures);
++		for (int i = 0; i < 3; i++) {
++			glBindTexture(GL_TEXTURE_2D, m->textures[i]);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++		}
++	}
++	for (int i = 0; i < 3; i++) {
++		glActiveTexture(GL_TEXTURE0 + i);
++		glBindTexture(GL_TEXTURE_2D, m->textures[i]);
++		glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, m->stride[i], m->mb_height * (i ? 8 : 16), 0,
++				GL_RED, GL_UNSIGNED_BYTE, f->planes[i]);
++	}
++
++	// The decoded picture is padded to a multiple of 16 pixels. Scale it up so
++	// that the padding falls outside of the sprite.
++	struct texture *texture = sprite_get_texture(sprite);
++	const float w = texture->w, h = texture->h;
++	mat4 world_transform = WORLD_TRANSFORM(w * m->mb_width * 16 / m->width,
++			h * m->mb_height * 16 / m->height, 0, 0);
++	mat4 wv_transform = WV_TRANSFORM(w, h);
++	struct gfx_render_job job = {
++		.shader = &apeg_shader,
++		.shape = GFX_RECTANGLE,
++		.texture = 0,
++		.world_transform = world_transform[0],
++		.view_transform = wv_transform[0],
++		.data = m,
++	};
++	GLuint fbo = gfx_set_framebuffer(GL_DRAW_FRAMEBUFFER, texture, 0, 0, w, h);
++	gfx_render(&job);
++	gfx_reset_framebuffer(GL_DRAW_FRAMEBUFFER, fbo);
++	glActiveTexture(GL_TEXTURE0);
++	sprite_dirty(sprite);
++}
++
++// The soundtrack is played from memory.
++static bool sound_load_file(possibly_unused struct archive_data *data)
++{
++	return true;
++}
++
++static void sound_free_data(struct archive_data *data)
++{
++	free(data->data);
++	free(data);
++}
++
++static struct archive_ops sound_archive_ops = {
++	.load_file = sound_load_file,
++	.free_data = sound_free_data,
++};
++static struct archive sound_archive = { .ops = &sound_archive_ops };
++
++static void load_sound(struct apeg_movie *m, uint32_t size, int sound_group)
++{
++	struct archive_data *data = xcalloc(1, sizeof(*data));
++	data->archive = &sound_archive;
++	data->size = size;
++	data->data = xmalloc(size);
++	if (fread(data->data, size, 1, m->fp) != 1) {
++		sound_free_data(data);
++		return;
++	}
++	m->sound = channel_open_archive_data(data);
++	if (!m->sound) {
++		WARNING("Failed to open the soundtrack");
++		return;
++	}
++	channel_set_mixer(m->sound, sound_group);
++}
++
++static bool apeg_read_headers(struct apeg_movie *m, int sound_group)
++{
++	uint8_t hdr[0x90];
++	if (fread(hdr, sizeof(hdr), 1, m->fp) != 1 || memcmp(hdr, "APEG", 4))
++		return false;
++	uint32_t hdr_size = LittleEndian_getDW(hdr, 4);
++	m->width = LittleEndian_getW(hdr, 12);
++	m->height = LittleEndian_getW(hdr, 14);
++	memcpy(m->intra_matrix, hdr + 0x10, 64);
++	memcpy(m->inter_matrix, hdr + 0x50, 64);
++	if (m->width <= 0 || m->height <= 0 || m->width > 4096 || m->height > 4096)
++		return false;
++	uint8_t end_time[4];
++	if (fread(end_time, 4, 1, m->fp) != 1)
++		return false;
++	m->end_time = LittleEndian_getDW(end_time, 0);
++	if (fseek(m->fp, 8 + (long)hdr_size, SEEK_SET))
++		return false;
++
++	// Chunks before the first picture.
++	uint8_t chunk[8];
++	while (fread(chunk, 8, 1, m->fp) == 1) {
++		uint32_t size = LittleEndian_getDW(chunk, 4);
++		if (!memcmp(chunk + 1, "PIC", 3))
++			return !fseek(m->fp, -8, SEEK_CUR);
++		if (!memcmp(chunk, "SOND", 4) && !m->sound && size && size < 256 * 1024 * 1024)
++			load_sound(m, size, sound_group);
++		else if (fseek(m->fp, size, SEEK_CUR))
++			break;
++	}
++	return false;
++}
++
++struct apeg_movie *apeg_load(const char *filename, int sound_group)
++{
++	char *path = gamedir_path_icase(filename);
++	if (!path) {
++		WARNING("%s: file does not exist", filename);
++		return NULL;
++	}
++	struct apeg_movie *m = xcalloc(1, sizeof(*m));
++	m->fp = file_open_utf8(path, "rb");
++	if (!m->fp) {
++		WARNING("%s: %s", path, strerror(errno));
++		goto error;
++	}
++	if (!apeg_read_headers(m, sound_group)) {
++		WARNING("%s: not an APEG file", path);
++		goto error;
++	}
++	free(path);
++
++	m->mb_width = (m->width + 15) / 16;
++	m->mb_height = (m->height + 15) / 16;
++	m->stride[0] = m->mb_width * 16;
++	m->stride[1] = m->stride[2] = m->mb_width * 8;
++	const size_t mbs = (size_t)m->mb_width * m->mb_height;
++	for (int i = 0; i < 3; i++) {
++		struct frame *f = &m->frames[i];
++		f->data = xcalloc(mbs, 384);
++		f->planes[0] = f->data;
++		f->planes[1] = f->data + mbs * 256;
++		f->planes[2] = f->data + mbs * 320;
++	}
++	m->cur = &m->frames[0];
++	m->ref[0] = &m->frames[1];
++	m->ref[1] = &m->frames[2];
++	return m;
++error:
++	free(path);
++	apeg_free(m);
++	return NULL;
++}
++
++void apeg_free(struct apeg_movie *m)
++{
++	if (!m)
++		return;
++	if (m->sound)
++		channel_close(m->sound);
++	if (m->textures[0])
++		glDeleteTextures(3, m->textures);
++	for (int i = 0; i < 3; i++)
++		free(m->frames[i].data);
++	if (m->fp)
++		fclose(m->fp);
++	free(m->buf);
++	free(m);
++}
++
++void apeg_get_size(struct apeg_movie *m, int *w, int *h)
++{
++	*w = m->width;
++	*h = m->height;
++}
++
++void apeg_play(struct apeg_movie *m)
++{
++	if (m->playing)
++		return;
++	m->playing = true;
++	m->start_ticks = SDL_GetTicks();
++	if (m->sound)
++		channel_play(m->sound);
++}
++
++static int apeg_get_time(struct apeg_movie *m)
++{
++	int now = SDL_GetTicks() - m->start_ticks;
++	if (m->sound && channel_is_playing(m->sound)) {
++		// Follow the soundtrack when it drifts away, e.g. because the
++		// application was in the background. The channel position advances
++		// in steps, so small differences are expected.
++		int pos = channel_get_pos(m->sound);
++		if (abs(now - pos) > 200) {
++			m->start_ticks = SDL_GetTicks() - pos;
++			now = pos;
++		}
++	}
++	return now;
++}
++
++bool apeg_update(struct apeg_movie *m, struct sact_sprite *sprite)
++{
++	if (!m->playing)
++		return false;
++	const int now = apeg_get_time(m);
++	struct frame *due = NULL;
++	// Limit the work per call, to keep the application responsive if the
++	// decoder can't keep up.
++	for (int i = 0; i < 8; i++) {
++		if (!m->pending)
++			m->pending = decode_frame(m, now - 50);
++		if (!m->pending || (int)m->pending->time > now)
++			break;
++		due = m->pending;
++		m->pending = NULL;
++		if ((int)due->time > now - 50)
++			break;
++	}
++	if (due)
++		render_frame(m, due, sprite);
++	return due != NULL;
++}
++
++bool apeg_is_end(struct apeg_movie *m)
++{
++	return !m->playing || apeg_get_time(m) >= m->end_time;
++}
+diff --git a/src/parts/layoutbox.c b/src/parts/layoutbox.c
+index 04db628..34448c8 100644
+--- a/src/parts/layoutbox.c
++++ b/src/parts/layoutbox.c
+@@ -315,3 +315,74 @@ void parts_do_layout(struct parts *parts)
+ 		}
+ 	}
+ }
++
++/*
++ * Returns the position of the right bottom corner of a parts, relative to the
++ * position of its parent.
++ */
++static Point parts_layout_extent(struct parts *parts)
++{
++	Point p = parts->local.pos;
++	int w, h;
++	if (parts->type != PARTS_TYPE_LAYOUTBOX) {
++		parts_get_layout_size(parts, &w, &h);
++		p.x += parts->sprites[parts->state].common.origin_offset.x + w;
++		p.y += parts->sprites[parts->state].common.origin_offset.y + h;
++		return p;
++	}
++
++	struct parts_layoutbox *lb = parts->widget.layoutbox;
++	if (lb->layout_type == PARTS_LAYOUT_HORIZONTAL) {
++		parts_layout_calc_size_horizontal(lb, parts, &w, &h);
++	} else if (lb->layout_type == PARTS_LAYOUT_VERTICAL) {
++		parts_layout_calc_size_vertical(lb, parts, &w, &h);
++	} else {
++		w = h = 0;
++		struct parts *child;
++		PARTS_FOREACH_CHILD(child, parts) {
++			if (!child->local.show)
++				continue;
++			Point c = parts_layout_extent(child);
++			w = max(w, c.x);
++			h = max(h, c.y);
++		}
++	}
++	p.x += w - parts_align_x(parts->origin_mode, w);
++	p.y += h - parts_align_y(parts->origin_mode, h);
++	return p;
++}
++
++static Point free_layout_calc_children_offset(struct parts *parts)
++{
++	int w = 0, h = 0;
++	struct parts *child;
++	PARTS_FOREACH_CHILD(child, parts) {
++		if (!child->local.show)
++			continue;
++		Point c = parts_layout_extent(child);
++		w = max(w, c.x);
++		h = max(h, c.y);
++	}
++	return (Point) { -parts_align_x(parts->origin_mode, w), -parts_align_y(parts->origin_mode, h) };
++}
++
++/*
++ * A layout box that doesn't arrange its children is as large as the area
++ * (starting at its own position) covered by them. Unless its origin is at the
++ * top left, the children are shifted according to that size.
++ *
++ * Returns true if the children have to be moved.
++ */
++bool parts_free_layout_update(struct parts *parts)
++{
++	if (parts->type != PARTS_TYPE_LAYOUTBOX)
++		return false;
++	struct parts_layoutbox *lb = parts->widget.layoutbox;
++	Point offset = {0};
++	if (lb->layout_type == PARTS_LAYOUT_FREE && parts->origin_mode != PARTS_ALIGN_TOP_LEFT)
++		offset = free_layout_calc_children_offset(parts);
++	if (offset.x == lb->children_offset.x && offset.y == lb->children_offset.y)
++		return false;
++	lb->children_offset = offset;
++	return true;
++}
+diff --git a/src/parts/parts.c b/src/parts/parts.c
+index bf0ab01..353ce30 100644
+--- a/src/parts/parts.c
++++ b/src/parts/parts.c
+@@ -24,6 +24,7 @@
+ #include "system4/string.h"
+ 
+ #include "asset_manager.h"
++#include "movie_apeg.h"
+ #include "audio.h"
+ #include "vm/page.h"
+ #include "xsystem4.h"
+@@ -223,6 +224,7 @@ static void parts_sprite_free(struct parts_sprite *sprite)
+ 	case PARTS_SPRITE_MOVIE:
+ 		// The texture is owned by the SACT sprite.
+ 		sprite->common.texture.handle = 0;
++		apeg_free(sprite->movie.apeg);
+ 		if (sprite->movie.sprite_no >= 0)
+ 			sact_SP_Delete(sprite->movie.sprite_no);
+ 		break;
+@@ -423,13 +425,28 @@ void parts_recalculate_hitbox(struct parts *parts)
+ 	}
+ }
+ 
++// The position that parts->local.pos is relative to.
++static Point parts_get_base_pos(struct parts *parts)
++{
++	struct parts *parent = parts->parent;
++	if (!parent)
++		return root_params.pos;
++	Point pos = parent->global.pos;
++	if (parent->type == PARTS_TYPE_LAYOUTBOX) {
++		pos.x += parent->widget.layoutbox->children_offset.x;
++		pos.y += parent->widget.layoutbox->children_offset.y;
++	}
++	return pos;
++}
++
+ Rectangle parts_get_hitbox(struct parts *parts, enum parts_state state)
+ {
+ 	Rectangle *r = &parts->sprites[state].common.hitbox;
+ 	Point pos = parts->local.pos;
+ 	if (parts->parent) {
+-		pos.x += parts->parent->global.pos.x;
+-		pos.y += parts->parent->global.pos.y;
++		Point base = parts_get_base_pos(parts);
++		pos.x += base.x;
++		pos.y += base.y;
+ 	}
+ 	float sx = parts->global.scale.x;
+ 	float sy = parts->global.scale.y;
+@@ -441,16 +458,17 @@ Rectangle parts_get_hitbox(struct parts *parts, enum parts_state state)
+ 	};
+ }
+ 
+-static void parts_update_global_pos(struct parts *parts, Point parent_pos)
++static void parts_update_global_pos(struct parts *parts)
+ {
++	Point base = parts_get_base_pos(parts);
+ 	parts->global.pos = (Point) {
+-		parent_pos.x + parts->local.pos.x,
+-		parent_pos.y + parts->local.pos.y
++		base.x + parts->local.pos.x,
++		base.y + parts->local.pos.y
+ 	};
+ 
+ 	struct parts *child;
+ 	PARTS_FOREACH_CHILD(child, parts) {
+-		parts_update_global_pos(child, parts->global.pos);
++		parts_update_global_pos(child);
+ 	}
+ }
+ 
+@@ -458,7 +476,7 @@ void parts_set_pos(struct parts *parts, Point pos)
+ {
+ 	parts->local.pos.x = pos.x;
+ 	parts->local.pos.y = pos.y;
+-	parts_update_global_pos(parts, parts->parent ? parts->parent->global.pos : root_params.pos);
++	parts_update_global_pos(parts);
+ 	parts_dirty(parts);
+ }
+ 
+@@ -468,7 +486,7 @@ void parts_set_global_pos(Point pos)
+ 	struct parts *parts;
+ 	PARTS_LIST_FOREACH(parts) {
+ 		if (!parts->parent)
+-			parts_update_global_pos(parts, root_params.pos);
++			parts_update_global_pos(parts);
+ 	}
+ 	parts_engine_dirty();
+ }
+@@ -1030,6 +1048,14 @@ static bool parts_animation_update(struct parts_animation *anim, int passed_time
+ 	}
+ }
+ 
++static bool parts_movie_update(struct parts_movie *movie)
++{
++	if (!movie->apeg)
++		return false;
++	struct sact_sprite *sp = sact_try_get_sprite(movie->sprite_no);
++	return sp && apeg_update(movie->apeg, sp);
++}
++
+ static void parts_update_loop(struct parts *parts, int passed_time)
+ {
+ 	bool dirty = false;
+@@ -1043,6 +1069,9 @@ static void parts_update_loop(struct parts *parts, int passed_time)
+ 	case PARTS_SPRITE_FLAT:
+ 		dirty = parts_flat_update(&parts->sprites[parts->state].flat, passed_time);
+ 		break;
++	case PARTS_SPRITE_MOVIE:
++		dirty = parts_movie_update(&parts->sprites[parts->state].movie);
++		break;
+ 	default:
+ 		break;
+ 	}
+@@ -1194,6 +1223,8 @@ static void parts_update_component(struct parts *parts)
+ {
+ 	parts_combine_params(parts->parent ? &parts->parent->global : &root_params,
+ 			&parts->local, &parts->global);
++	Point base = parts_get_base_pos(parts);
++	parts->global.pos = (Point) { base.x + parts->local.pos.x, base.y + parts->local.pos.y };
+ 	if (parts_get_sp_z(parts) != parts->sp.z
+ 			|| parts_get_sp_z2(parts) != parts->sp.z2) {
+ 		parts_list_resort(parts);
+@@ -1249,6 +1280,19 @@ static void parts_scene_update_component(struct parts_scene *scene)
+ 		// update child params
+ 		parts_update_component(parts);
+ 	}
++
++	// The size of a free layout box depends on all of its descendants, some of
++	// which change without becoming dirty here (e.g. when a CG is set).
++	struct parts *parts;
++	TAILQ_FOREACH(parts, &scene->parts, parts_list_entry) {
++		if (!parts_free_layout_update(parts))
++			continue;
++		struct parts *child;
++		PARTS_FOREACH_CHILD(child, parts) {
++			parts_update_global_pos(child);
++			parts_dirty(child);
++		}
++	}
+ }
+ 
+ void PE_UpdateComponent(possibly_unused int passed_time)
+@@ -2467,6 +2511,70 @@ bool PE_init_parts_movie(int parts_no, int width, int height, int bg_r, int bg_g
+ 	return true;
+ }
+ 
++static struct parts_movie *parts_try_get_apeg_movie(int parts_no, int state)
++{
++	if (!parts_state_valid(--state))
++		return NULL;
++	struct parts *parts = parts_try_get(parts_no);
++	if (!parts || parts->sprites[state].type != PARTS_SPRITE_MOVIE)
++		return NULL;
++	struct parts_movie *movie = &parts->sprites[state].movie;
++	return movie->apeg ? movie : NULL;
++}
++
++// The background color is in YCbCr.
++bool PE_CreatePartsMovie(int parts_no, struct string *filename, possibly_unused int sound_id,
++		int sound_group, int bg_y, int bg_cb, int bg_cr, int state)
++{
++	if (!parts_state_valid(state - 1))
++		return false;
++	PE_ReleasePartsMovie(parts_no, state);
++	struct apeg_movie *apeg = apeg_load(filename->text, sound_group);
++	if (!apeg)
++		return false;
++
++	float y = 1.164f * (bg_y - 16), cb = bg_cb - 128, cr = bg_cr - 128;
++	int r = max(0, min(255, (int)(y + 1.596f * cr)));
++	int g = max(0, min(255, (int)(y - 0.392f * cb - 0.813f * cr)));
++	int b = max(0, min(255, (int)(y + 2.017f * cb)));
++
++	int w, h;
++	apeg_get_size(apeg, &w, &h);
++	if (!PE_init_parts_movie(parts_no, w, h, r, g, b, state)) {
++		apeg_free(apeg);
++		return false;
++	}
++	parts_get(parts_no)->sprites[state - 1].movie.apeg = apeg;
++	return true;
++}
++
++bool PE_ReleasePartsMovie(int parts_no, int state)
++{
++	if (!parts_state_valid(--state))
++		return false;
++	struct parts *parts = parts_try_get(parts_no);
++	if (!parts || parts->sprites[state].type != PARTS_SPRITE_MOVIE)
++		return false;
++	parts_sprite_reset(&parts->sprites[state], PARTS_SPRITE_MOVIE);
++	parts_dirty(parts);
++	return true;
++}
++
++bool PE_PlayPartsMovie(int parts_no, int state)
++{
++	struct parts_movie *movie = parts_try_get_apeg_movie(parts_no, state);
++	if (!movie)
++		return false;
++	apeg_play(movie->apeg);
++	return true;
++}
++
++bool PE_IsEndPartsMovie(int parts_no, int state)
++{
++	struct parts_movie *movie = parts_try_get_apeg_movie(parts_no, state);
++	return !movie || apeg_is_end(movie->apeg);
++}
++
+ int PE_get_movie_sprite(int parts_no, int state)
+ {
+ 	if (!parts_state_valid(--state))
+diff --git a/src/parts/parts_internal.h b/src/parts/parts_internal.h
+index 7b797bc..1747890 100644
+--- a/src/parts/parts_internal.h
++++ b/src/parts/parts_internal.h
+@@ -365,6 +365,7 @@ struct parts_flat {
+ struct parts_movie {
+ 	struct parts_common common;
+ 	int sprite_no;  // SACT sprite number used as movie render target
++	struct apeg_movie *apeg;  // set if the movie is played by the parts engine
+ };
+ 
+ enum parts_layout_type {
+@@ -382,6 +383,8 @@ struct parts_layoutbox {
+ 	int padding_bottom;
+ 	int padding_left;
+ 	int padding_right;
++	// Offset of the origin of the children (PARTS_LAYOUT_FREE only).
++	Point children_offset;
+ };
+ 
+ struct parts_3dlayer {
+@@ -842,6 +845,7 @@ void parts_flat_emitter_resolve_layer(
+ // layoutbox.c
+ struct parts_layoutbox *parts_get_layoutbox(struct parts *parts);
+ void parts_do_layout(struct parts *parts);
++bool parts_free_layout_update(struct parts *parts);
+ 
+ // debug.c
+ struct sprite;
+-- 
+2.43.0
+

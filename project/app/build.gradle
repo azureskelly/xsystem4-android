@@ -22,6 +22,14 @@ android {
         versionName "1.0.10" + gitRevision()
     }
     signingConfigs {
+        debug {
+            // Use the same key for all debug builds, so that they can be
+            // installed as an update of each other.
+            storeFile rootProject.file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
         release {
             storeFile rootProject.file('keystore.jks')
             storePassword System.getenv('KEYSTORE_PASSWORD')

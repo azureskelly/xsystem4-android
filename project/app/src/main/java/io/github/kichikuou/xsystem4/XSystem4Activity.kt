@@ -3,6 +3,7 @@ package io.github.kichikuou.xsystem4
 import android.os.Bundle
 import android.os.Environment
 import android.os.Process
+import android.widget.RelativeLayout
 import org.libsdl.app.SDLActivity
 import java.io.File
 
@@ -22,6 +23,20 @@ class XSystem4Activity : SDLActivity() {
         super.onCreate(savedInstanceState)
         // Workaround for https://github.com/libsdl-org/SDL/issues/8995
         SDLActivity.setWindowStyle(true)
+
+        if (KeySidebar.isSupported(File(intent.getStringExtra(EXTRA_GAME_ROOT)!!)))
+            addKeySidebar()
+    }
+
+    private fun addKeySidebar() {
+        val layout = mLayout ?: return
+        val sidebar = KeySidebar(this)
+        val params = RelativeLayout.LayoutParams(
+            sidebar.barWidth, RelativeLayout.LayoutParams.WRAP_CONTENT)
+        params.addRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+        params.addRule(RelativeLayout.CENTER_VERTICAL)
+        params.rightMargin = sidebar.barMargin
+        layout.addView(sidebar, params)
     }
 
     override fun getLibraries(): Array<String> {

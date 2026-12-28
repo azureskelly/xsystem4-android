@@ -20,6 +20,7 @@ jobs:
       run: |
         git -C xsystem4 apply "$PWD/patches/rance03-engine-work.patch"
         git -C xsystem4 apply "$PWD/patches/rance03-startup-check.patch"
+        git -C xsystem4 apply "$PWD/patches/rance03-movies-and-layout.patch"
         git -C xsystem4/subprojects/libsys4 apply "$PWD/patches/rance03-libsys4-flat-v15.patch"
 
     - name: Native Build

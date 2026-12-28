@@ -29,4 +29,12 @@
             <p>7. Tap the menu button at the upper-right of this screen, and select &quot;Refresh&quot;.</p>
         ]]>
     </string>
+    <string name="key_skip">Skip\n(hold)</string>
+    <string name="key_auto">Auto</string>
+    <string name="key_skip_read">Skip\nread</string>
+    <string name="key_backlog">Log</string>
+    <string name="key_rewind">Rewind</string>
+    <string name="key_voice">Voice</string>
+    <string name="key_right_click">Right\nclick</string>
+    <string name="key_config">Config</string>
 </resources>

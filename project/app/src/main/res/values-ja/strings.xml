@@ -29,4 +29,12 @@
             <p>7. この画面の右上のメニューボタンをタップして「更新」を選択します。</p>
         ]]>
     </string>
+    <string name="key_skip">スキップ\n(長押し)</string>
+    <string name="key_auto">オート</string>
+    <string name="key_skip_read">既読\nスキップ</string>
+    <string name="key_backlog">ログ</string>
+    <string name="key_rewind">巻戻し</string>
+    <string name="key_voice">音声</string>
+    <string name="key_right_click">右\nクリック</string>
+    <string name="key_config">設定</string>
 </resources>
