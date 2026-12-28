@@ -33,9 +33,9 @@ class XSystem4Activity : SDLActivity() {
         val sidebar = KeySidebar(this)
         val params = RelativeLayout.LayoutParams(
             sidebar.barWidth, RelativeLayout.LayoutParams.WRAP_CONTENT)
-        params.addRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+        params.addRule(RelativeLayout.ALIGN_PARENT_LEFT)
         params.addRule(RelativeLayout.CENTER_VERTICAL)
-        params.rightMargin = sidebar.barMargin
+        params.leftMargin = sidebar.barMargin
         layout.addView(sidebar, params)
     }
 
